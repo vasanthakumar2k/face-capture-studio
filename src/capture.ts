@@ -3,12 +3,13 @@ import { createMediaPipeDetector, type FaceLandmarkDetector, type MediaPipeOptio
 import { takeSnapshot, type OutputOptions } from './snapshot';
 import { StepEvaluator, type CircleGuide, type EvaluatorConfig, type StepName } from './step-machine';
 import {
-  DEFAULT_MESSAGES,
+  getMessages,
   FaceCaptureError,
   type CapturedPhoto,
   type FaceAngle,
   type HeadPose,
   type Landmark,
+  type Language,
   type MessageKey,
   type Messages,
   type Thresholds,
@@ -57,6 +58,8 @@ export interface FaceAngleCaptureOptions {
    */
   circle?: CircleGuide | ((video: HTMLVideoElement) => CircleGuide | undefined);
   output?: OutputOptions;
+  /** Built-in message language: 'en' (default) or 'ta' (Tamil). `messages` still overrides single texts. */
+  language?: Language;
   /** Override / translate any message. */
   messages?: Partial<Messages>;
   camera?: CameraOptions;
@@ -98,7 +101,7 @@ export class FaceAngleCapture {
 
   constructor(options: FaceAngleCaptureOptions) {
     this.o = options;
-    this.messages = { ...DEFAULT_MESSAGES, ...(options.messages ?? {}) };
+    this.messages = { ...getMessages(options.language), ...(options.messages ?? {}) };
     const steps = options.steps?.length ? [...options.steps] : [...DEFAULT_STEPS];
     // up/down need a straight-ahead baseline; calibrate silently if 'front' isn't requested first
     const needsCal = steps.some((s) => s === 'up' || s === 'down');

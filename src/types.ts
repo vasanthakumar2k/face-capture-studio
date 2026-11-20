@@ -95,6 +95,32 @@ export const DEFAULT_MESSAGES: Messages = {
   done: 'All photos captured!',
 };
 
+/** Built-in UI languages. English is the default; Tamil is opt-in via `language: 'ta'`. */
+export type Language = 'en' | 'ta';
+
+export const TAMIL_MESSAGES: Messages = {
+  loading: 'கேமரா தொடங்குகிறது…',
+  front: 'கேமராவை நேராகப் பாருங்கள்',
+  left: 'மெதுவாக உங்கள் இடது பக்கம் திரும்புங்கள்',
+  right: 'மெதுவாக உங்கள் வலது பக்கம் திரும்புங்கள்',
+  up: 'தலையை மேலே உயர்த்துங்கள்',
+  down: 'தலையை கீழே குனியுங்கள்',
+  back: 'திரும்பி நில்லுங்கள், கேமரா தலையின் பின்புறத்தைப் பார்க்கட்டும்',
+  noFace: 'முகம் தெரியவில்லை — கேமராவைப் பாருங்கள்',
+  tooFar: 'கொஞ்சம் நெருங்கி வாருங்கள்',
+  tooClose: 'கொஞ்சம் பின்னால் செல்லுங்கள்',
+  center: 'முகத்தை வட்டத்திற்குள் வையுங்கள்',
+  keepGoing: 'இன்னும் கொஞ்சம்…',
+  hold: 'அப்படியே இருங்கள்…',
+  captured: 'சூப்பர்!',
+  done: 'எல்லா புகைப்படங்களும் எடுக்கப்பட்டன!',
+};
+
+/** Default messages for a language ('en' unless 'ta' is requested). */
+export function getMessages(language?: Language): Messages {
+  return language === 'ta' ? TAMIL_MESSAGES : DEFAULT_MESSAGES;
+}
+
 export type CaptureErrorCode =
   | 'NOT_SUPPORTED'
   | 'INSECURE_CONTEXT'

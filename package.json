@@ -1,6 +1,6 @@
 {
   "name": "face-capture-studio",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Face capture studio for web & mobile apps: profile photo verification (Aadhaar / ID / selfie) and guided multi-angle face capture (front, left, right, up, down) with real-time head pose detection and auto-capture. Circle, oval, square, rounded or no-shape face guide, fullscreen camera, dark & light theme, red/green alignment ring with loader, thumbnails top/bottom/left/right. On-device MediaPipe, React component, Capacitor/Ionic/React Native WebView ready. Ideal for KYC, face recognition enrollment and virtual try-on.",
   "keywords": [
     "face-capture",
@@ -49,15 +49,15 @@
     "auto-capture",
     "face-capture-ui"
   ],
-  "author": "",
+  "author": "vasanthakumarak <2002vasanthakumar@gmail.com>",
   "license": "MIT",
-  "homepage": "https://github.com/YOUR_GITHUB/face-capture-studio#readme",
+  "homepage": "https://github.com/vasanthakumar2k/face-capture-studio#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/YOUR_GITHUB/face-capture-studio.git"
+    "url": "git+https://github.com/vasanthakumar2k/face-capture-studio.git"
   },
   "bugs": {
-    "url": "https://github.com/YOUR_GITHUB/face-capture-studio/issues"
+    "url": "https://github.com/vasanthakumar2k/face-capture-studio/issues"
   },
   "type": "module",
   "sideEffects": false,

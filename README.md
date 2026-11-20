@@ -186,6 +186,7 @@ new MultiAngleCapture({     // or new ProfileCapture({...})
   shape: 'circle',           // circle | oval | square | rounded | none
   fullscreen: false,
   theme: 'dark',             // dark | light
+  language: 'en',            // en (default) | ta (Tamil)
   thumbnailPosition: 'bottom', // bottom | top | left | right  (multi-angle only)
   circleSize: 320,
   circleRadius: 0.42,
@@ -270,6 +271,7 @@ new ProfileCapture({
 | `shape` | `'circle'` | `'circle' \| 'oval' \| 'square' \| 'rounded' \| 'none'` |
 | `fullscreen` | `false` | Camera-app style view that covers the screen |
 | `theme` | `'dark'` | `'dark' \| 'light'` |
+| `language` | `'en'` | `'en' \| 'ta'` (Tamil) |
 | `thumbnailPosition` | `'bottom'` | `'bottom' \| 'top' \| 'left' \| 'right'` |
 | `circleSize` / `circleRadius` / `ringThickness` | `320` / `0.42` / `6` | Sizes (see Size) |
 | `colors` | theme | `success`, `error`, `mask`, `text`, `background` |
@@ -287,26 +289,15 @@ Default thresholds: `frontMaxYaw 12, frontMaxPitch 12, sideMinYaw 30, sideMaxPit
 
 **Left and right mean the user's own left and right.** Arrows point the correct way in both mirrored and normal previews.
 
-### Tamil messages example
+### Tamil (optional)
+
+English is the default. Set `language: 'ta'` to show every message, thumbnail label and camera error in Tamil:
 
 ```ts
-messages: {
-  front: 'Camera-ah nera paarunga',
-  left: 'Thalaiya mella IDATHU pakkam thirupunga',
-  right: 'Thalaiya mella VALATHU pakkam thirupunga',
-  up: 'Thalaiya MELA thookunga',
-  down: 'Thalaiya KEELA irakunga',
-  back: 'Thirumbi nillunga',
-  noFace: 'Mugam theriyala — camera-ah paarunga',
-  center: 'Mugatha circle-kulla vainga',
-  tooFar: 'Konjam kitta vaanga',
-  tooClose: 'Konjam pinnadi ponga',
-  keepGoing: 'Innum konjam…',
-  hold: 'Appadiye irunga…',
-  captured: 'Super!',
-  done: 'Ella photo-vum eduthachu!',
-}
+new ProfileCapture({ container, language: 'ta' });
 ```
+
+Single texts can still be overridden with `messages`, which takes priority over `language`.
 
 ## Headless engine (build your own UI)
 

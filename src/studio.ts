@@ -1,6 +1,6 @@
 import { FaceAngleCapture, type FaceAngleCaptureOptions, type InstructionEvent, type ProgressEvent } from './capture';
 import type { CircleGuide } from './step-machine';
-import type { CapturedPhoto, FaceAngle, Messages } from './types';
+import type { CapturedPhoto, CaptureErrorCode, FaceAngle, Language, Messages } from './types';
 
 export type StudioMode = 'profile' | 'multi-angle';
 /** Guide drawn over the camera. 'none' = no shape, the whole camera view is used. */
@@ -44,6 +44,8 @@ export interface FaceCaptureStudioOptions extends Omit<FaceAngleCaptureOptions, 
   fullscreen?: boolean;
   /** 'dark' (default) or 'light'. */
   theme?: StudioTheme;
+  /** UI text language: 'en' (default) or 'ta' (Tamil). `messages` can still override single texts. */
+  language?: Language;
   /** Where captured thumbnails are listed. Default 'bottom'. */
   thumbnailPosition?: ThumbnailPosition;
   /** Width of the inline camera card in px. Default 320 (auto-shrinks on small screens). Ignored in fullscreen. */
@@ -105,7 +107,7 @@ const THEMES: Record<StudioTheme, ThemeVars> = {
 
 const STYLE_ID = 'fcs-styles-v2';
 const CSS = `
-.fcs-root{--fcs-size:320px;--fcs-ring:6;display:flex;flex-direction:column;align-items:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--fcs-text);user-select:none;-webkit-user-select:none}
+.fcs-root{--fcs-size:320px;--fcs-ring:6;display:flex;flex-direction:column;align-items:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans Tamil','Nirmala UI',Latha,sans-serif;-webkit-font-smoothing:antialiased;color:var(--fcs-text);user-select:none;-webkit-user-select:none}
 .fcs-body{display:flex;gap:16px;align-items:center}
 .fcs-tp-bottom .fcs-body{flex-direction:column}
 .fcs-tp-top .fcs-body{flex-direction:column-reverse}
@@ -120,7 +122,8 @@ const CSS = `
 .fcs-track{fill:none;stroke-width:var(--fcs-ring)}
 .fcs-prog{fill:none;stroke-width:var(--fcs-ring);stroke-linecap:round;transition:stroke-dashoffset .08s linear}
 .fcs-text{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
-.fcs-msg{font-size:18px;font-weight:650;min-height:24px;max-width:min(var(--fcs-size),88vw);transition:color .2s}
+.fcs-msg{font-size:18px;font-weight:650;line-height:1.35;min-height:24px;max-width:min(var(--fcs-size),88vw);transition:color .25s ease}
+.fcs-msg,.fcs-sub{overflow-wrap:anywhere}
 .fcs-sub{font-size:13px;color:var(--fcs-sub);min-height:16px}
 .fcs-arrow{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:#fff;background:rgba(0,0,0,.38);backdrop-filter:blur(4px);opacity:0;transition:opacity .2s;animation:fcs-nudge 1s ease-in-out infinite}
 .fcs-arrow.on{opacity:1}
@@ -135,9 +138,9 @@ const CSS = `
 .fcs-check.on{opacity:1;transform:scale(1)}
 .fcs-steps{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:min(calc(var(--fcs-size) + 160px),94vw)}
 .fcs-tp-left .fcs-steps,.fcs-tp-right .fcs-steps{flex-direction:column;flex-wrap:nowrap}
-.fcs-step{width:56px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:500;opacity:.55;text-transform:capitalize;color:var(--fcs-text)}
-.fcs-step b{width:46px;height:46px;border-radius:50%;border:2px dashed var(--fcs-thumb-border);background:var(--fcs-thumb) center/cover no-repeat;display:block}
-.fcs-step.cur{opacity:1}.fcs-step.cur b{border:2px solid var(--fcs-text)}
+.fcs-step{width:56px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:500;opacity:.55;text-transform:capitalize;color:var(--fcs-text);transition:opacity .25s ease}
+.fcs-step b{width:46px;height:46px;box-sizing:border-box;border-radius:50%;border:2px dashed var(--fcs-thumb-border);background:var(--fcs-thumb) center/cover no-repeat;display:block;transition:border-color .25s ease,transform .25s ease}
+.fcs-step.cur{opacity:1}.fcs-step.cur b{border:2px solid var(--fcs-text);transform:scale(1.08)}
 .fcs-step.ok{opacity:1}.fcs-step.ok b{border:2px solid var(--fcs-ok)}
 .fcs-close{display:none}
 .fcs-full{position:fixed;inset:0;z-index:2147483000;background:var(--fcs-card)}
@@ -165,12 +168,35 @@ function injectCss() {
 
 type Dir = 'left' | 'right' | 'up' | 'down';
 const ARROWS: Record<Dir, string> = { left: '←', right: '→', up: '↑', down: '↓' };
-const CENTER_MSG: Record<GuideShape, string> = {
-  circle: 'Place your face inside the circle',
-  oval: 'Place your face inside the oval',
-  square: 'Place your face inside the frame',
-  rounded: 'Place your face inside the frame',
-  none: 'Keep your face in the middle',
+const CENTER_MSG: Record<Language, Record<GuideShape, string>> = {
+  en: {
+    circle: 'Place your face inside the circle',
+    oval: 'Place your face inside the oval',
+    square: 'Place your face inside the frame',
+    rounded: 'Place your face inside the frame',
+    none: 'Keep your face in the middle',
+  },
+  ta: {
+    circle: 'முகத்தை வட்டத்திற்குள் வையுங்கள்',
+    oval: 'முகத்தை நீள்வட்டத்திற்குள் வையுங்கள்',
+    square: 'முகத்தை சட்டத்திற்குள் வையுங்கள்',
+    rounded: 'முகத்தை சட்டத்திற்குள் வையுங்கள்',
+    none: 'முகத்தை நடுவில் வையுங்கள்',
+  },
+};
+const PROFILE_DONE: Record<Language, string> = { en: 'Photo captured!', ta: 'புகைப்படம் எடுக்கப்பட்டது!' };
+const CLOSE_LABEL: Record<Language, string> = { en: 'Close', ta: 'மூடு' };
+const STEP_LABEL: Record<Language, Record<FaceAngle, string>> = {
+  en: { front: 'front', left: 'left', right: 'right', up: 'up', down: 'down', back: 'back' },
+  ta: { front: 'முன்', left: 'இடது', right: 'வலது', up: 'மேல்', down: 'கீழ்', back: 'பின்' },
+};
+const ERROR_TA: Partial<Record<CaptureErrorCode, string>> = {
+  PERMISSION_DENIED: 'கேமரா அனுமதி மறுக்கப்பட்டது. அனுமதியை இயக்கவும்.',
+  NO_CAMERA: 'கேமரா எதுவும் கிடைக்கவில்லை.',
+  CAMERA_IN_USE: 'கேமரா வேறு செயலியில் பயன்பாட்டில் உள்ளது.',
+  INSECURE_CONTEXT: 'கேமராவிற்கு HTTPS தேவை.',
+  NOT_SUPPORTED: 'இந்த உலாவியில் கேமரா ஆதரவு இல்லை.',
+  MODEL_LOAD_FAILED: 'முக மாதிரியை ஏற்ற முடியவில்லை. இணைய இணைப்பைச் சரிபார்க்கவும்.',
 };
 
 /** Perimeter of a rect with corner radii rx/ry (covers circle, ellipse, square, rounded). */
@@ -196,6 +222,8 @@ export class FaceCaptureStudio {
   private trackIdle: string;
   private stepsList: FaceAngle[];
   private radius: number;
+  private lang: Language;
+  private stepEls = new Map<FaceAngle, { root: HTMLDivElement; thumb: HTMLElement; photo: CapturedPhoto | null }>();
   private els!: {
     stage: HTMLDivElement;
     svg: SVGSVGElement;
@@ -223,6 +251,7 @@ export class FaceCaptureStudio {
   constructor(options: FaceCaptureStudioOptions) {
     injectCss();
     this.o = options;
+    this.lang = options.language === 'ta' ? 'ta' : 'en';
     this.mode = options.mode === 'profile' ? 'profile' : 'multi-angle';
     this.shape = SHAPES.includes(options.shape as GuideShape) ? (options.shape as GuideShape) : 'circle';
     const theme = THEMES[options.theme === 'light' ? 'light' : 'dark'];
@@ -292,7 +321,7 @@ export class FaceCaptureStudio {
         </div>
         <div class="fcs-steps"></div>
       </div>
-      <button class="fcs-close" type="button" aria-label="Close">✕</button>`;
+      <button class="fcs-close" type="button" aria-label="${CLOSE_LABEL[this.lang]}">✕</button>`;
     options.container.appendChild(root);
     this.element = root;
     this.video = root.querySelector('video')!;
@@ -385,10 +414,11 @@ export class FaceCaptureStudio {
   private makeCapture() {
     const o = this.o;
     const messages: Partial<Messages> = { ...(o.messages ?? {}) };
-    if (!o.messages?.center) messages.center = CENTER_MSG[this.shape];
-    if (this.isProfile && !o.messages?.done) messages.done = 'Photo captured!';
+    if (!o.messages?.center) messages.center = CENTER_MSG[this.lang][this.shape];
+    if (this.isProfile && !o.messages?.done) messages.done = PROFILE_DONE[this.lang];
     return new FaceAngleCapture({
       ...o,
+      language: this.lang,
       messages,
       steps: this.stepsList,
       video: this.video,
@@ -412,7 +442,7 @@ export class FaceCaptureStudio {
       },
       onError: (err) => {
         this.els.spin.style.display = 'none';
-        this.setMessage(err.message, this.colors.error);
+        this.setMessage((this.lang === 'ta' && ERROR_TA[err.code]) || err.message, this.colors.error);
         o.onError?.(err);
       },
     });
@@ -577,8 +607,8 @@ export class FaceCaptureStudio {
   }
 
   private setMessage(text: string, color: string) {
-    this.els.msg.textContent = text;
-    this.els.msg.style.color = color;
+    if (this.els.msg.textContent !== text) this.els.msg.textContent = text;
+    if (this.els.msg.style.color !== color) this.els.msg.style.color = color;
   }
 
   private clearResult() {
@@ -592,24 +622,37 @@ export class FaceCaptureStudio {
     this.els.steps.querySelectorAll<HTMLElement>('.fcs-step b').forEach((b) => b.dataset.url && URL.revokeObjectURL(b.dataset.url));
   }
 
+  /** Builds the thumbnails once, then only toggles classes / swaps changed photos (no flicker). */
   private renderSteps(current: FaceAngle | null, photos: CapturedPhoto[]) {
-    this.revokeThumbs();
     const box = this.els.steps;
-    box.innerHTML = '';
-    for (const a of this.stepsList) {
-      const photo = photos.find((p) => p.angle === a);
-      const d = document.createElement('div');
-      d.className = `fcs-step${photo ? ' ok' : ''}${a === current && !photo ? ' cur' : ''}`;
-      const b = document.createElement('b');
-      if (photo) {
-        const u = URL.createObjectURL(photo.blob);
-        b.dataset.url = u;
-        b.style.backgroundImage = `url("${u}")`;
-        if (this.o.mirrorPreview !== false) b.style.transform = 'scaleX(-1)';
+    if (this.stepEls.size === 0) {
+      for (const a of this.stepsList) {
+        const root = document.createElement('div');
+        const thumb = document.createElement('b');
+        root.appendChild(thumb);
+        root.appendChild(document.createTextNode(STEP_LABEL[this.lang][a]));
+        box.appendChild(root);
+        this.stepEls.set(a, { root, thumb, photo: null });
       }
-      d.appendChild(b);
-      d.appendChild(document.createTextNode(a));
-      box.appendChild(d);
+    }
+    const mirror = this.o.mirrorPreview !== false;
+    for (const a of this.stepsList) {
+      const s = this.stepEls.get(a)!;
+      const photo = photos.find((p) => p.angle === a) ?? null;
+      if (photo !== s.photo) {
+        if (s.thumb.dataset.url) URL.revokeObjectURL(s.thumb.dataset.url);
+        delete s.thumb.dataset.url;
+        s.thumb.style.backgroundImage = '';
+        s.thumb.style.transform = '';
+        if (photo) {
+          const u = URL.createObjectURL(photo.blob);
+          s.thumb.dataset.url = u;
+          s.thumb.style.backgroundImage = `url("${u}")`;
+          if (mirror) s.thumb.style.transform = 'scaleX(-1)';
+        }
+        s.photo = photo;
+      }
+      s.root.className = `fcs-step${photo ? ' ok' : ''}${a === current && !photo ? ' cur' : ''}`;
     }
   }
 }
