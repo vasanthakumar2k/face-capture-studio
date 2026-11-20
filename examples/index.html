@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>face-capture-studio demo</title>
+  <script type="importmap">
+    { "imports": { "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.mjs" } }
+  </script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 20px 12px; background: #0f1115; color: #eee; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    body.light { background: #f8fafc; color: #0f172a; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; }
+    select, button { padding: 9px 12px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 14px; }
+    button.go { background: #22c55e; color: #fff; border: 0; font-weight: 700; }
+    #out { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    #out img { width: 110px; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <h2>face-capture-studio</h2>
+  <div class="controls">
+    <select id="mode"><option value="multi">Multi-angle</option><option value="profile">Profile verify</option></select>
+    <select id="angles">
+      <option value="">All angles</option>
+      <option value="front,left,right">Front + Left + Right</option>
+      <option value="front,up,down">Front + Up + Down</option>
+    </select>
+    <select id="shape"><option>circle</option><option>oval</option><option>square</option><option>rounded</option><option>none</option></select>
+    <select id="theme"><option>dark</option><option>light</option></select>
+    <select id="tp"><option>bottom</option><option>top</option><option>left</option><option>right</option></select>
+    <select id="full"><option value="0">Inline</option><option value="1">Fullscreen</option></select>
+    <button class="go" id="start">Start</button>
+  </div>
+  <div id="box"></div>
+  <div id="out"></div>
+
+  <script type="module">
+    import { ProfileCapture, MultiAngleCapture } from '../dist/index.js';
+    const $ = (id) => document.getElementById(id);
+    let current;
+
+    $('theme').onchange = () => document.body.classList.toggle('light', $('theme').value === 'light');
+
+    $('start').onclick = async () => {
+      current?.destroy();
+      $('out').innerHTML = '';
+      const common = {
+        container: $('box'),
+        shape: $('shape').value,
+        theme: $('theme').value,
+        fullscreen: $('full').value === '1',
+        circleSize: 300,
+      };
+      current = $('mode').value === 'profile'
+        ? new ProfileCapture(common)
+        : new MultiAngleCapture({
+            ...common,
+            angles: $('angles').value ? $('angles').value.split(',') : undefined,
+            thumbnailPosition: $('tp').value,
+          });
+      try {
+        const result = await current.start();
+        if (common.fullscreen) current.destroy();
+        for (const p of Array.isArray(result) ? result : [result]) {
+          const img = new Image(); img.src = URL.createObjectURL(p.blob); img.title = p.angle;
+          $('out').appendChild(img);
+        }
+      } catch (e) { console.warn(e.code, e.message); }
+    };
+  </script>
+</body>
+</html>

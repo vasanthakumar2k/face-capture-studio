@@ -1,0 +1,109 @@
+{
+  "name": "face-capture-studio",
+  "version": "1.0.0",
+  "description": "Face capture studio for web & mobile apps: profile photo verification (Aadhaar / ID / selfie) and guided multi-angle face capture (front, left, right, up, down) with real-time head pose detection and auto-capture. Circle, oval, square, rounded or no-shape face guide, fullscreen camera, dark & light theme, red/green alignment ring with loader, thumbnails top/bottom/left/right. On-device MediaPipe, React component, Capacitor/Ionic/React Native WebView ready. Ideal for KYC, face recognition enrollment and virtual try-on.",
+  "keywords": [
+    "face-capture",
+    "face-capture-studio",
+    "face-recognition",
+    "face-detection",
+    "face-scan",
+    "face-enrollment",
+    "face-registration",
+    "face-verification",
+    "head-pose",
+    "head-pose-estimation",
+    "face-angle",
+    "multi-angle",
+    "face-landmarks",
+    "selfie",
+    "selfie-capture",
+    "kyc",
+    "ekyc",
+    "liveness",
+    "face-liveness",
+    "identity-verification",
+    "camera",
+    "webcam",
+    "getusermedia",
+    "mediapipe",
+    "face-mesh",
+    "react",
+    "react-component",
+    "capacitor",
+    "ionic",
+    "react-native-webview",
+    "cordova",
+    "pwa",
+    "typescript",
+    "biometric",
+    "profile-photo",
+    "photo-verification",
+    "aadhaar",
+    "id-verification",
+    "face-guide",
+    "face-oval",
+    "fullscreen-camera",
+    "dark-mode",
+    "virtual-try-on",
+    "auto-capture",
+    "face-capture-ui"
+  ],
+  "author": "",
+  "license": "MIT",
+  "homepage": "https://github.com/YOUR_GITHUB/face-capture-studio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YOUR_GITHUB/face-capture-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/YOUR_GITHUB/face-capture-studio/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js",
+      "require": "./dist/react.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "docs/images",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3"
+  },
+  "peerDependencies": {
+    "react": ">=17"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^3.0.0"
+  }
+}

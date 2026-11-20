@@ -1,0 +1,692 @@
+import { FaceAngleCapture, type FaceAngleCaptureOptions, type InstructionEvent, type ProgressEvent } from './capture';
+import type { CircleGuide } from './step-machine';
+import type { CapturedPhoto, FaceAngle, Messages } from './types';
+
+export type StudioMode = 'profile' | 'multi-angle';
+/** Guide drawn over the camera. 'none' = no shape, the whole camera view is used. */
+export type GuideShape = 'circle' | 'oval' | 'square' | 'rounded' | 'none';
+export type ThumbnailPosition = 'bottom' | 'top' | 'left' | 'right';
+export type StudioTheme = 'dark' | 'light';
+
+export interface StudioColors {
+  /** Ring when face is outside the shape / wrong angle. */
+  error: string;
+  /** Ring + loader when face is in place at the right angle. */
+  success: string;
+  /** Dim layer outside the shape. Default depends on theme. */
+  mask?: string;
+  /** Text colour. Default depends on theme. */
+  text?: string;
+  /** Background behind the camera (inline card / fullscreen). Default depends on theme. */
+  background?: string;
+}
+
+/** Every angle used by multi-angle mode when `angles` is not given. */
+export const ALL_ANGLES: FaceAngle[] = ['front', 'left', 'right', 'up', 'down'];
+const VALID_ANGLES: FaceAngle[] = ['front', 'left', 'right', 'up', 'down', 'back'];
+const SHAPES: GuideShape[] = ['circle', 'oval', 'square', 'rounded', 'none'];
+
+export interface FaceCaptureStudioOptions extends Omit<FaceAngleCaptureOptions, 'video' | 'circle' | 'steps'> {
+  /** Element the studio UI is rendered into. */
+  container: HTMLElement;
+  /**
+   * 'profile'     → one straight-ahead photo (Aadhaar / ID / profile photo verify). Minimal UI.
+   * 'multi-angle' → guided photos for several angles (default).
+   */
+  mode?: StudioMode;
+  /** multi-angle only: which angles to capture, in order. Not given → all (front, left, right, up, down). */
+  angles?: FaceAngle[];
+  /** @deprecated use `angles` */
+  steps?: FaceAngle[];
+  /** Guide shape. Default 'circle'. 'none' = no shape, plain camera view. */
+  shape?: GuideShape;
+  /** Cover the whole screen like a native camera app. Default false (inline card). */
+  fullscreen?: boolean;
+  /** 'dark' (default) or 'light'. */
+  theme?: StudioTheme;
+  /** Where captured thumbnails are listed. Default 'bottom'. */
+  thumbnailPosition?: ThumbnailPosition;
+  /** Width of the inline camera card in px. Default 320 (auto-shrinks on small screens). Ignored in fullscreen. */
+  circleSize?: number;
+  /** @deprecated use `circleSize` */
+  size?: number;
+  /** Size of the guide shape inside the camera view, 0.2–0.5 (0.5 = edge to edge). Default 0.42. */
+  circleRadius?: number;
+  /** Ring line thickness in px. Default 6. */
+  ringThickness?: number;
+  /** Selfie-style mirrored preview. Default true. (Photos stay unmirrored unless output.mirror.) */
+  mirrorPreview?: boolean;
+  /** Direction arrows inside the shape. Default true (multi-angle only). */
+  showArrows?: boolean;
+  /** Step thumbnails. Default true (multi-angle only). */
+  showThumbnails?: boolean;
+  /** ✕ button in fullscreen. Default true. */
+  showCloseButton?: boolean;
+  /** Called when the ✕ button is pressed (capture is already stopped). Default: destroy the studio. */
+  onClose?: () => void;
+  colors?: Partial<StudioColors>;
+  /** Add your own class to the root element. */
+  className?: string;
+}
+
+interface ThemeVars {
+  text: string;
+  sub: string;
+  mask: string;
+  card: string;
+  thumb: string;
+  thumbBorder: string;
+  pill: string;
+  track: string;
+}
+
+const THEMES: Record<StudioTheme, ThemeVars> = {
+  dark: {
+    text: '#ffffff',
+    sub: 'rgba(255,255,255,.62)',
+    mask: 'rgba(8,10,14,.74)',
+    card: '#0b0d12',
+    thumb: '#1d2230',
+    thumbBorder: 'rgba(255,255,255,.35)',
+    pill: 'rgba(12,14,20,.62)',
+    track: 'rgba(255,255,255,.5)',
+  },
+  light: {
+    text: '#0f172a',
+    sub: 'rgba(15,23,42,.58)',
+    mask: 'rgba(248,250,252,.84)',
+    card: '#eef2f7',
+    thumb: '#dde3ec',
+    thumbBorder: 'rgba(15,23,42,.28)',
+    pill: 'rgba(255,255,255,.8)',
+    track: 'rgba(15,23,42,.18)',
+  },
+};
+
+const STYLE_ID = 'fcs-styles-v2';
+const CSS = `
+.fcs-root{--fcs-size:320px;--fcs-ring:6;display:flex;flex-direction:column;align-items:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--fcs-text);user-select:none;-webkit-user-select:none}
+.fcs-body{display:flex;gap:16px;align-items:center}
+.fcs-tp-bottom .fcs-body{flex-direction:column}
+.fcs-tp-top .fcs-body{flex-direction:column-reverse}
+.fcs-tp-left .fcs-body{flex-direction:row-reverse}
+.fcs-tp-right .fcs-body{flex-direction:row}
+.fcs-col{display:flex;flex-direction:column;align-items:center;gap:14px}
+.fcs-stage{position:relative;width:min(var(--fcs-size),88vw);aspect-ratio:var(--fcs-aspect,1);border-radius:28px;overflow:hidden;background:var(--fcs-card);box-shadow:0 10px 40px rgba(0,0,0,.18)}
+.fcs-video,.fcs-result{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.fcs-result{display:none}.fcs-result.on{display:block}
+.fcs-mirror .fcs-video,.fcs-mirror .fcs-result{transform:scaleX(-1)}
+.fcs-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.fcs-track{fill:none;stroke-width:var(--fcs-ring)}
+.fcs-prog{fill:none;stroke-width:var(--fcs-ring);stroke-linecap:round;transition:stroke-dashoffset .08s linear}
+.fcs-text{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.fcs-msg{font-size:18px;font-weight:650;min-height:24px;max-width:min(var(--fcs-size),88vw);transition:color .2s}
+.fcs-sub{font-size:13px;color:var(--fcs-sub);min-height:16px}
+.fcs-arrow{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:#fff;background:rgba(0,0,0,.38);backdrop-filter:blur(4px);opacity:0;transition:opacity .2s;animation:fcs-nudge 1s ease-in-out infinite}
+.fcs-arrow.on{opacity:1}
+@keyframes fcs-nudge{50%{transform:translate(var(--dx,0),var(--dy,0))}}
+.fcs-spin{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;font-size:14px;color:#fff}
+.fcs-spin i{width:42px;height:42px;border:4px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:fcs-rot .8s linear infinite}
+@keyframes fcs-rot{to{transform:rotate(360deg)}}
+.fcs-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.fcs-flash.go{animation:fcs-flash .35s ease-out}
+@keyframes fcs-flash{0%{opacity:.85}100%{opacity:0}}
+.fcs-check{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:46px;font-weight:800;color:#fff;background:var(--fcs-ok);box-shadow:0 8px 30px rgba(0,0,0,.3);opacity:0;transform:scale(.5);transition:all .25s}
+.fcs-check.on{opacity:1;transform:scale(1)}
+.fcs-steps{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:min(calc(var(--fcs-size) + 160px),94vw)}
+.fcs-tp-left .fcs-steps,.fcs-tp-right .fcs-steps{flex-direction:column;flex-wrap:nowrap}
+.fcs-step{width:56px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:500;opacity:.55;text-transform:capitalize;color:var(--fcs-text)}
+.fcs-step b{width:46px;height:46px;border-radius:50%;border:2px dashed var(--fcs-thumb-border);background:var(--fcs-thumb) center/cover no-repeat;display:block}
+.fcs-step.cur{opacity:1}.fcs-step.cur b{border:2px solid var(--fcs-text)}
+.fcs-step.ok{opacity:1}.fcs-step.ok b{border:2px solid var(--fcs-ok)}
+.fcs-close{display:none}
+.fcs-full{position:fixed;inset:0;z-index:2147483000;background:var(--fcs-card)}
+.fcs-full .fcs-body,.fcs-full .fcs-col{position:absolute;inset:0;display:block}
+.fcs-full .fcs-stage{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0;box-shadow:none}
+.fcs-full .fcs-text{position:absolute;z-index:3;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 18px);background:var(--fcs-pill);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:10px 18px;border-radius:18px;max-width:calc(100vw - 132px);width:max-content}
+.fcs-full .fcs-msg{font-size:16px;max-width:none}
+.fcs-full.fcs-tp-top .fcs-text{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 22px)}
+.fcs-full .fcs-steps{position:absolute;z-index:3;background:var(--fcs-pill);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:10px 8px;border-radius:22px;max-width:94vw;flex-wrap:nowrap}
+.fcs-full.fcs-tp-bottom .fcs-steps{bottom:calc(env(safe-area-inset-bottom,0px) + 20px);left:50%;transform:translateX(-50%)}
+.fcs-full.fcs-tp-top .fcs-steps{top:calc(env(safe-area-inset-top,0px) + 76px);left:50%;transform:translateX(-50%)}
+.fcs-full.fcs-tp-left .fcs-steps{left:12px;top:50%;transform:translateY(-50%)}
+.fcs-full.fcs-tp-right .fcs-steps{right:12px;top:50%;transform:translateY(-50%)}
+.fcs-full .fcs-close{display:flex;position:absolute;z-index:4;top:calc(env(safe-area-inset-top,0px) + 18px);right:16px;width:42px;height:42px;border-radius:50%;border:0;align-items:center;justify-content:center;background:var(--fcs-pill);backdrop-filter:blur(12px);color:var(--fcs-text);font-size:20px;cursor:pointer}
+.fcs-full.fcs-tp-right .fcs-close{right:auto;left:16px}
+`;
+
+function injectCss() {
+  if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
+  const s = document.createElement('style');
+  s.id = STYLE_ID;
+  s.textContent = CSS;
+  document.head.appendChild(s);
+}
+
+type Dir = 'left' | 'right' | 'up' | 'down';
+const ARROWS: Record<Dir, string> = { left: '←', right: '→', up: '↑', down: '↓' };
+const CENTER_MSG: Record<GuideShape, string> = {
+  circle: 'Place your face inside the circle',
+  oval: 'Place your face inside the oval',
+  square: 'Place your face inside the frame',
+  rounded: 'Place your face inside the frame',
+  none: 'Keep your face in the middle',
+};
+
+/** Perimeter of a rect with corner radii rx/ry (covers circle, ellipse, square, rounded). */
+function perimeter(w: number, h: number, rx: number, ry: number): number {
+  const a = rx, b = ry;
+  const quarterArcs = Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))); // full ellipse (Ramanujan)
+  return 2 * (w - 2 * rx) + 2 * (h - 2 * ry) + quarterArcs;
+}
+
+/**
+ * Ready-made UI: guide shape with red (not ok) / green (ok) ring, a progress loader that
+ * fills while the user holds the pose, arrows, thumbnails. Inline card or fullscreen,
+ * dark or light. Wraps FaceAngleCapture.
+ */
+export class FaceCaptureStudio {
+  readonly element: HTMLDivElement;
+  readonly video: HTMLVideoElement;
+  readonly mode: StudioMode;
+  readonly shape: GuideShape;
+  private o: FaceCaptureStudioOptions;
+  private cap: FaceAngleCapture;
+  private colors: Required<StudioColors>;
+  private trackIdle: string;
+  private stepsList: FaceAngle[];
+  private radius: number;
+  private els!: {
+    stage: HTMLDivElement;
+    svg: SVGSVGElement;
+    maskRect: SVGRectElement;
+    maskHole: SVGRectElement;
+    maskLayer: SVGRectElement;
+    track: SVGRectElement;
+    prog: SVGRectElement;
+    msg: HTMLDivElement;
+    sub: HTMLDivElement;
+    spin: HTMLDivElement;
+    flash: HTMLDivElement;
+    check: HTMLDivElement;
+    steps: HTMLDivElement;
+    result: HTMLImageElement;
+    arrows: Record<Dir, HTMLDivElement>;
+  };
+  private box = { w: 0, h: 0, sx: 0, sy: 0, sw: 0, sh: 0 };
+  private perim = 1;
+  private ro: ResizeObserver | null = null;
+  private resultUrl: string | null = null;
+  private lastAligned = false;
+  private lastProgress = 0;
+
+  constructor(options: FaceCaptureStudioOptions) {
+    injectCss();
+    this.o = options;
+    this.mode = options.mode === 'profile' ? 'profile' : 'multi-angle';
+    this.shape = SHAPES.includes(options.shape as GuideShape) ? (options.shape as GuideShape) : 'circle';
+    const theme = THEMES[options.theme === 'light' ? 'light' : 'dark'];
+    this.colors = {
+      error: options.colors?.error ?? '#ef4444',
+      success: options.colors?.success ?? '#22c55e',
+      mask: options.colors?.mask ?? theme.mask,
+      text: options.colors?.text ?? theme.text,
+      background: options.colors?.background ?? theme.card,
+    };
+
+    this.trackIdle = theme.track;
+    if (this.mode === 'profile') {
+      this.stepsList = ['front'];
+    } else {
+      const wanted = (options.angles ?? options.steps ?? []).filter((a) => VALID_ANGLES.includes(a));
+      const unique = wanted.filter((a, i) => wanted.indexOf(a) === i);
+      this.stepsList = unique.length ? unique : [...ALL_ANGLES];
+    }
+    this.radius = Math.min(0.5, Math.max(0.2, options.circleRadius ?? 0.42));
+    const mirror = options.mirrorPreview !== false;
+    const tp: ThumbnailPosition = (['bottom', 'top', 'left', 'right'] as const).includes(options.thumbnailPosition as ThumbnailPosition)
+      ? (options.thumbnailPosition as ThumbnailPosition)
+      : 'bottom';
+
+    const root = document.createElement('div');
+    root.className = [
+      'fcs-root',
+      `fcs-theme-${options.theme === 'light' ? 'light' : 'dark'}`,
+      `fcs-shape-${this.shape}`,
+      `fcs-tp-${tp}`,
+      options.fullscreen ? 'fcs-full' : 'fcs-inline',
+      mirror ? 'fcs-mirror' : '',
+      options.className ?? '',
+    ].filter(Boolean).join(' ');
+    const st = root.style;
+    st.setProperty('--fcs-size', `${options.circleSize ?? options.size ?? 320}px`);
+    st.setProperty('--fcs-aspect', this.shape === 'oval' || this.shape === 'none' ? '0.78' : '1');
+    st.setProperty('--fcs-ring', String(options.ringThickness ?? 6));
+    st.setProperty('--fcs-text', this.colors.text);
+    st.setProperty('--fcs-sub', theme.sub);
+    st.setProperty('--fcs-card', this.colors.background);
+    st.setProperty('--fcs-thumb', theme.thumb);
+    st.setProperty('--fcs-thumb-border', theme.thumbBorder);
+    st.setProperty('--fcs-pill', theme.pill);
+    st.setProperty('--fcs-ok', this.colors.success);
+
+    const maskId = `fcs-mask-${Math.random().toString(36).slice(2, 8)}`;
+    root.innerHTML = `
+      <div class="fcs-body">
+        <div class="fcs-col">
+          <div class="fcs-stage">
+            <video class="fcs-video" playsinline muted autoplay></video>
+            <img class="fcs-result" alt="" />
+            <svg class="fcs-svg" aria-hidden="true">
+              <defs><mask id="${maskId}"><rect class="fcs-m-all" fill="#fff"/><rect class="fcs-m-hole" fill="#000"/></mask></defs>
+              <rect class="fcs-m-layer" fill="${this.colors.mask}" mask="url(#${maskId})"/>
+              <rect class="fcs-track" stroke="${this.colors.error}"/>
+              <rect class="fcs-prog" stroke="${this.colors.success}"/>
+            </svg>
+            ${(['left', 'right', 'up', 'down'] as Dir[]).map((d) => `<div class="fcs-arrow fcs-a-${d}">${ARROWS[d]}</div>`).join('')}
+            <div class="fcs-flash"></div>
+            <div class="fcs-check">✓</div>
+            <div class="fcs-spin"><i></i><span></span></div>
+          </div>
+          <div class="fcs-text"><div class="fcs-msg"></div><div class="fcs-sub"></div></div>
+        </div>
+        <div class="fcs-steps"></div>
+      </div>
+      <button class="fcs-close" type="button" aria-label="Close">✕</button>`;
+    options.container.appendChild(root);
+    this.element = root;
+    this.video = root.querySelector('video')!;
+    const q = <T extends Element>(s: string) => root.querySelector(s) as T;
+    this.els = {
+      stage: q('.fcs-stage'),
+      svg: q('.fcs-svg'),
+      maskRect: q('.fcs-m-all'),
+      maskHole: q('.fcs-m-hole'),
+      maskLayer: q('.fcs-m-layer'),
+      track: q('.fcs-track'),
+      prog: q('.fcs-prog'),
+      msg: q('.fcs-msg'),
+      sub: q('.fcs-sub'),
+      spin: q('.fcs-spin'),
+      flash: q('.fcs-flash'),
+      check: q('.fcs-check'),
+      steps: q('.fcs-steps'),
+      result: q('.fcs-result'),
+      arrows: { left: q('.fcs-a-left'), right: q('.fcs-a-right'), up: q('.fcs-a-up'), down: q('.fcs-a-down') },
+    };
+    this.els.spin.style.display = 'none';
+    if (this.isProfile || options.showThumbnails === false) this.els.steps.style.display = 'none';
+    if (this.isProfile) this.els.sub.style.display = 'none';
+    if (this.shape === 'none') this.els.maskLayer.style.display = 'none';
+    const close = q<HTMLButtonElement>('.fcs-close');
+    if (!options.fullscreen || options.showCloseButton === false) close.style.display = 'none';
+    close.addEventListener('click', () => {
+      this.stop();
+      if (this.o.onClose) this.o.onClose();
+      else this.destroy();
+    });
+
+    this.renderSteps(null, []);
+    this.layout();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.ro = new ResizeObserver(() => this.layout());
+      this.ro.observe(this.els.stage);
+    } else if (typeof window !== 'undefined') {
+      window.addEventListener('resize', this.layout);
+    }
+    this.cap = this.makeCapture();
+  }
+
+  private get isProfile() {
+    return this.mode === 'profile';
+  }
+
+  /** The angles this studio will capture, in order. */
+  get angles(): FaceAngle[] {
+    return [...this.stepsList];
+  }
+
+  get photos(): CapturedPhoto[] {
+    return this.cap.photos;
+  }
+
+  /** Starts camera + guidance. Resolves with all photos. */
+  start(): Promise<CapturedPhoto[]> {
+    this.els.check.classList.remove('on');
+    this.clearResult();
+    this.renderSteps(this.stepsList[0], []);
+    this.layout();
+    return this.cap.start();
+  }
+  stop(): void {
+    this.cap.stop();
+  }
+  skip(): void {
+    this.cap.skip();
+  }
+  async retake(angle: FaceAngle): Promise<CapturedPhoto[]> {
+    this.els.check.classList.remove('on');
+    this.clearResult();
+    const res = await this.cap.retake(angle);
+    this.renderSteps(null, res);
+    return res;
+  }
+  /** Stop and remove the UI. */
+  destroy(): void {
+    this.cap.stop();
+    this.ro?.disconnect();
+    if (typeof window !== 'undefined') window.removeEventListener('resize', this.layout);
+    this.revokeThumbs();
+    this.clearResult();
+    this.element.remove();
+  }
+
+  // ---------- capture wiring ----------
+  private makeCapture() {
+    const o = this.o;
+    const messages: Partial<Messages> = { ...(o.messages ?? {}) };
+    if (!o.messages?.center) messages.center = CENTER_MSG[this.shape];
+    if (this.isProfile && !o.messages?.done) messages.done = 'Photo captured!';
+    return new FaceAngleCapture({
+      ...o,
+      messages,
+      steps: this.stepsList,
+      video: this.video,
+      circle: (v) => this.guideFor(v),
+      onInstruction: (e) => {
+        this.onInstruction(e);
+        o.onInstruction?.(e);
+      },
+      onProgress: (e) => {
+        this.onProgress(e);
+        o.onProgress?.(e);
+      },
+      onCapture: (p) => {
+        this.onCaptured(p);
+        o.onCapture?.(p);
+      },
+      onComplete: (ps) => {
+        this.setRing(true, 1);
+        this.showArrow(null);
+        o.onComplete?.(ps);
+      },
+      onError: (err) => {
+        this.els.spin.style.display = 'none';
+        this.setMessage(err.message, this.colors.error);
+        o.onError?.(err);
+      },
+    });
+  }
+
+  /** Converts the on-screen guide into frame coordinates (video is object-fit: cover). */
+  private guideFor(v: HTMLVideoElement): CircleGuide | undefined {
+    const W = v.videoWidth, H = v.videoHeight;
+    const { w, h, sw, sh } = this.box;
+    if (!W || !H || !w || !h) return undefined;
+    const scale = Math.max(w / W, h / H);
+    if (this.shape === 'none') {
+      return {
+        rx: (w / scale / 2 / H) * 0.9,
+        ry: (h / scale / 2 / H) * 0.9,
+        minFill: 0.22,
+        maxFill: 1.1,
+        centerTolerance: 0.6,
+      };
+    }
+    return {
+      rx: sw / 2 / scale / H,
+      ry: sh / 2 / scale / H,
+      minFill: this.shape === 'oval' ? 0.4 : 0.35,
+      maxFill: 1.0,
+      centerTolerance: 0.4,
+    };
+  }
+
+  // ---------- layout ----------
+  private layout = () => {
+    const r = this.els.stage.getBoundingClientRect();
+    const w = r.width, h = r.height;
+    if (!w || !h) return;
+    const ring = this.o.ringThickness ?? 6;
+    const base = Math.min(w, h) * 2 * this.radius;
+    let sw = base, sh = base, rx = base / 2, ry = base / 2;
+    switch (this.shape) {
+      case 'oval':
+        sh = Math.min(h * 0.86, base * 1.3);
+        sw = sh * 0.74;
+        if (sw > w * 0.9) { sw = w * 0.9; sh = sw / 0.74; }
+        rx = sw / 2; ry = sh / 2;
+        break;
+      case 'square':
+        sw = sh = base * 0.94;
+        rx = ry = Math.min(14, sw * 0.05);
+        break;
+      case 'rounded':
+        sw = sh = base * 0.94;
+        rx = ry = sw * 0.24;
+        break;
+      case 'none': {
+        const inset = ring / 2 + (this.o.fullscreen ? 10 : 6);
+        sw = w - inset * 2;
+        sh = h - inset * 2;
+        rx = ry = this.o.fullscreen ? 34 : 22;
+        break;
+      }
+    }
+    const sx = (w - sw) / 2, sy = (h - sh) / 2;
+    this.box = { w, h, sx, sy, sw, sh };
+
+    const set = (el: Element, a: Record<string, number | string>) => {
+      for (const k in a) el.setAttribute(k, String(a[k]));
+    };
+    this.els.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    set(this.els.maskRect, { x: 0, y: 0, width: w, height: h });
+    set(this.els.maskLayer, { x: 0, y: 0, width: w, height: h });
+    const shapeAttrs = { x: sx, y: sy, width: sw, height: sh, rx, ry };
+    set(this.els.maskHole, shapeAttrs);
+    set(this.els.track, shapeAttrs);
+    set(this.els.prog, shapeAttrs);
+    this.perim = perimeter(sw, sh, rx, ry);
+    this.els.prog.setAttribute('stroke-dasharray', String(this.perim));
+    this.setRing(this.lastAligned, this.lastProgress);
+
+    // arrows sit just inside the shape edges
+    const pad = 34;
+    const pos: Record<Dir, [number, number, string, string]> = {
+      left: [sx + pad, sy + sh / 2, '-6px', '0'],
+      right: [sx + sw - pad, sy + sh / 2, '6px', '0'],
+      up: [sx + sw / 2, sy + pad, '0', '-6px'],
+      down: [sx + sw / 2, sy + sh - pad, '0', '6px'],
+    };
+    for (const d of Object.keys(pos) as Dir[]) {
+      const [x, y, dx, dy] = pos[d];
+      const el = this.els.arrows[d];
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      el.style.setProperty('--dx', dx);
+      el.style.setProperty('--dy', dy);
+    }
+  };
+
+  // ---------- rendering ----------
+  private onInstruction(e: InstructionEvent) {
+    if (e.key === 'loading') {
+      this.els.spin.style.display = 'flex';
+      this.els.spin.querySelector('span')!.textContent = e.message;
+      this.setMessage('', this.colors.text);
+      return;
+    }
+    this.els.spin.style.display = 'none';
+    if (e.key === 'captured' || e.key === 'done') {
+      this.setMessage(e.message, this.colors.success);
+      this.showArrow(null);
+      if (e.key === 'done') {
+        this.els.check.classList.add('on');
+        this.els.sub.textContent = '';
+        this.renderSteps(null, this.cap.photos);
+      }
+      return;
+    }
+    const neutral = e.key === e.step || (e.step === 'calibrate' && e.key === 'front');
+    const color = e.key === 'hold' ? this.colors.success : neutral ? this.colors.text : this.colors.error;
+    this.setMessage(e.message, color);
+    const shown = e.step === 'calibrate' ? null : e.step;
+    if (shown) {
+      const n = this.stepsList.indexOf(shown) + 1;
+      this.els.sub.textContent = `${n} / ${this.stepsList.length}`;
+      this.renderSteps(shown, this.cap.photos);
+    }
+  }
+
+  private onProgress(e: ProgressEvent) {
+    this.setRing(e.aligned, e.progress);
+    const turnKeys = ['left', 'right', 'up', 'down', 'keepGoing'];
+    const dir = e.step === 'left' || e.step === 'right' || e.step === 'up' || e.step === 'down' ? e.step : null;
+    this.showArrow(!e.aligned && dir && turnKeys.includes(e.key) ? dir : null);
+  }
+
+  private onCaptured(p: CapturedPhoto) {
+    if (this.isProfile) {
+      this.clearResult();
+      this.resultUrl = URL.createObjectURL(p.blob);
+      this.els.result.src = this.resultUrl;
+      this.els.result.classList.add('on');
+    }
+    const f = this.els.flash;
+    f.classList.remove('go');
+    void f.offsetWidth;
+    f.classList.add('go');
+    this.setRing(true, 1);
+    this.renderSteps(null, this.cap.photos);
+  }
+
+  private setRing(aligned: boolean, progress: number) {
+    this.lastAligned = aligned;
+    this.lastProgress = progress;
+    // aligned: neutral track under the green loader; not aligned: solid red ring
+    this.els.track.setAttribute('stroke', aligned ? this.trackIdle : this.colors.error);
+    this.els.prog.setAttribute('stroke-dashoffset', String(this.perim * (1 - (aligned ? progress : 0))));
+  }
+
+  private showArrow(dir: Dir | null) {
+    if (this.o.showArrows === false || this.isProfile) dir = null;
+    // In a mirrored preview the user's own left appears on the screen's left.
+    const mirror = this.o.mirrorPreview !== false;
+    const screen = dir === 'left' || dir === 'right' ? (mirror ? dir : dir === 'left' ? 'right' : 'left') : dir;
+    for (const k of Object.keys(this.els.arrows) as Dir[]) this.els.arrows[k].classList.toggle('on', k === screen);
+  }
+
+  private setMessage(text: string, color: string) {
+    this.els.msg.textContent = text;
+    this.els.msg.style.color = color;
+  }
+
+  private clearResult() {
+    if (this.resultUrl) URL.revokeObjectURL(this.resultUrl);
+    this.resultUrl = null;
+    this.els.result.classList.remove('on');
+    this.els.result.removeAttribute('src');
+  }
+
+  private revokeThumbs() {
+    this.els.steps.querySelectorAll<HTMLElement>('.fcs-step b').forEach((b) => b.dataset.url && URL.revokeObjectURL(b.dataset.url));
+  }
+
+  private renderSteps(current: FaceAngle | null, photos: CapturedPhoto[]) {
+    this.revokeThumbs();
+    const box = this.els.steps;
+    box.innerHTML = '';
+    for (const a of this.stepsList) {
+      const photo = photos.find((p) => p.angle === a);
+      const d = document.createElement('div');
+      d.className = `fcs-step${photo ? ' ok' : ''}${a === current && !photo ? ' cur' : ''}`;
+      const b = document.createElement('b');
+      if (photo) {
+        const u = URL.createObjectURL(photo.blob);
+        b.dataset.url = u;
+        b.style.backgroundImage = `url("${u}")`;
+        if (this.o.mirrorPreview !== false) b.style.transform = 'scaleX(-1)';
+      }
+      d.appendChild(b);
+      d.appendChild(document.createTextNode(a));
+      box.appendChild(d);
+    }
+  }
+}
+
+/** One-liner: renders the studio and starts it. Call `studio.destroy()` when done. */
+export function openFaceCaptureStudio(options: FaceCaptureStudioOptions): { studio: FaceCaptureStudio; photos: Promise<CapturedPhoto[]> } {
+  const studio = new FaceCaptureStudio(options);
+  return { studio, photos: studio.start() };
+}
+
+// ---------------------------------------------------------------------------
+// Separate, purpose-named entry points
+// ---------------------------------------------------------------------------
+
+export type ProfileCaptureOptions = Omit<
+  FaceCaptureStudioOptions,
+  'mode' | 'angles' | 'steps' | 'showArrows' | 'showThumbnails' | 'thumbnailPosition'
+>;
+
+/**
+ * Single front photo for Aadhaar / ID / profile-photo verification.
+ * Minimal UI (shape + message). `start()` resolves with ONE photo.
+ */
+export class ProfileCapture {
+  readonly studio: FaceCaptureStudio;
+  constructor(options: ProfileCaptureOptions) {
+    this.studio = new FaceCaptureStudio({ ...options, mode: 'profile' });
+  }
+  get element(): HTMLDivElement {
+    return this.studio.element;
+  }
+  async start(): Promise<CapturedPhoto> {
+    const [photo] = await this.studio.start();
+    return photo;
+  }
+  async retake(): Promise<CapturedPhoto> {
+    const [photo] = await this.studio.retake('front');
+    return photo;
+  }
+  stop(): void {
+    this.studio.stop();
+  }
+  destroy(): void {
+    this.studio.destroy();
+  }
+}
+
+export type MultiAngleCaptureOptions = Omit<FaceCaptureStudioOptions, 'mode'>;
+
+/**
+ * Guided multi-angle capture (virtual try-on / Lenskart-style, face enrollment).
+ * Pass `angles` to choose which ones; omit for all. `start()` resolves with all photos.
+ */
+export class MultiAngleCapture {
+  readonly studio: FaceCaptureStudio;
+  constructor(options: MultiAngleCaptureOptions) {
+    this.studio = new FaceCaptureStudio({ ...options, mode: 'multi-angle' });
+  }
+  get element(): HTMLDivElement {
+    return this.studio.element;
+  }
+  get angles(): FaceAngle[] {
+    return this.studio.angles;
+  }
+  start(): Promise<CapturedPhoto[]> {
+    return this.studio.start();
+  }
+  retake(angle: FaceAngle): Promise<CapturedPhoto[]> {
+    return this.studio.retake(angle);
+  }
+  skip(): void {
+    this.studio.skip();
+  }
+  stop(): void {
+    this.studio.stop();
+  }
+  destroy(): void {
+    this.studio.destroy();
+  }
+}
