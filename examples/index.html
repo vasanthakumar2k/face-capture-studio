@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -8,29 +9,182 @@
     { "imports": { "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.mjs" } }
   </script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 20px 12px; background: #0f1115; color: #eee; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-    body.light { background: #f8fafc; color: #0f172a; }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; }
-    select, button { padding: 9px 12px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 14px; }
-    button.go { background: #22c55e; color: #fff; border: 0; font-weight: 700; }
-    #out { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-    #out img { width: 110px; border-radius: 10px; }
+    :root {
+      --bg: #09090b;
+      --surface: #18181b;
+      --border: rgba(255, 255, 255, .12);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #16a34a;
+      --accent-hover: #15803d;
+    }
+
+    body.light {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --border: rgba(24, 24, 27, .12);
+      --text: #18181b;
+      --muted: #71717a;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      margin: 0;
+      min-height: 100dvh;
+      padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -.02em;
+      margin: 0 0 4px;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 8px;
+      width: 100%;
+      max-width: 720px;
+      background: var(--surface);
+      padding: 12px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+    }
+
+    select,
+    button {
+      width: 100%;
+      height: 38px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+    }
+
+    select:focus-visible,
+    button:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 1px;
+    }
+
+    button.go {
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s ease, transform .1s ease;
+    }
+
+    button.go:hover {
+      background: var(--accent-hover);
+    }
+
+    button.go:active {
+      transform: scale(.98);
+    }
+
+    #box {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+    }
+
+    #out {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+      max-width: 720px;
+    }
+
+    #out img {
+      width: 96px;
+      height: 96px;
+      object-fit: cover;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    @media (max-width: 480px) {
+      .controls {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      button.go {
+        grid-column: 1 / -1;
+      }
+    }
   </style>
 </head>
+
 <body>
-  <h2>face-capture-studio</h2>
+  <header>
+    <h1>face-capture-studio</h1>
+    <p class="subtitle">Guided face capture &amp; profile verification</p>
+  </header>
   <div class="controls">
-    <select id="mode"><option value="multi">Multi-angle</option><option value="profile">Profile verify</option></select>
-    <select id="angles">
-      <option value="">All angles</option>
-      <option value="front,left,right">Front + Left + Right</option>
-      <option value="front,up,down">Front + Up + Down</option>
-    </select>
-    <select id="shape"><option>circle</option><option>oval</option><option>square</option><option>rounded</option><option>none</option></select>
-    <select id="theme"><option>dark</option><option>light</option></select>
-    <select id="tp"><option>bottom</option><option>top</option><option>left</option><option>right</option></select>
-    <select id="full"><option value="0">Inline</option><option value="1">Fullscreen</option></select>
-    <button class="go" id="start">Start</button>
+      <select id="mode" aria-label="Mode">
+        <option value="multi">Multi-angle</option>
+        <option value="profile">Profile verify</option>
+      </select>
+      <select id="angles" aria-label="Angles">
+        <option value="">All angles</option>
+        <option value="front,left,right">Front + Left + Right</option>
+        <option value="front,up,down">Front + Up + Down</option>
+      </select>
+      <select id="shape" aria-label="Guide shape">
+        <option>circle</option>
+        <option>oval</option>
+        <option>square</option>
+        <option>rounded</option>
+        <option>none</option>
+      </select>
+      <select id="theme" aria-label="Theme">
+        <option>dark</option>
+        <option>light</option>
+      </select>
+      <select id="tp" aria-label="Thumbnail position">
+        <option>bottom</option>
+        <option>top</option>
+        <option>left</option>
+        <option>right</option>
+      </select>
+      <select id="full" aria-label="Layout">
+        <option value="0">Inline</option>
+        <option value="1">Fullscreen</option>
+      </select>
+      <button class="go" id="start" type="button">Start</button>
   </div>
   <div id="box"></div>
   <div id="out"></div>
@@ -55,10 +209,10 @@
       current = $('mode').value === 'profile'
         ? new ProfileCapture(common)
         : new MultiAngleCapture({
-            ...common,
-            angles: $('angles').value ? $('angles').value.split(',') : undefined,
-            thumbnailPosition: $('tp').value,
-          });
+          ...common,
+          angles: $('angles').value ? $('angles').value.split(',') : undefined,
+          thumbnailPosition: $('tp').value,
+        });
       try {
         const result = await current.start();
         if (common.fullscreen) current.destroy();
@@ -70,4 +224,5 @@
     };
   </script>
 </body>
+
 </html>
