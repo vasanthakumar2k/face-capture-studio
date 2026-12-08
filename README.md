@@ -25,6 +25,35 @@
 npm install face-capture-studio
 ```
 
+## Version support
+
+This is a web library (no native code). Minimum = oldest setup that works. Maximum = the setup it is built and tested with.
+
+| Tool / Platform | Minimum (basic support) | Maximum (latest tested) |
+| --- | --- | --- |
+| Node.js | 18 LTS | 24.15.0 (any 22+ works) |
+| npm | 9.x (bundled with Node 18) | 11.12.1 |
+| nvm (Node Version Manager) | any — e.g. `nvm install 18` | any — `nvm install 24.15.0` |
+| React (optional, for `/react`) | 17.0.0 | 19.3.1 |
+| TypeScript (optional) | 4.7 | 5.9.3 |
+| Build target | ES2020 | ES2020 |
+| `@mediapipe/tasks-vision` | 1.2.3 (pinned) | 1.2.3 (pinned) |
+| Build / test tools (dev only) | tsup 8, vitest 3 | tsup 8.5.1, vitest 3.2.7 |
+| iOS Safari / iOS WebView | 14.3 | latest |
+| Chrome / Chrome Android | ES2020-capable (80+) | latest |
+| Capacitor / Ionic | any version with a WebView that allows `getUserMedia` | latest |
+| `react-native-webview` | any version supporting `mediaCapturePermissionGrantType` | latest |
+
+Use nvm to switch Node versions per project:
+
+```sh
+nvm install 24.15.0
+nvm use 24.15.0
+node -v && npm -v
+```
+
+> Camera access needs HTTPS (or `localhost`). Native Gradle, Android SDK and Xcode versions are set by your host app (Capacitor, Ionic or React Native), not by this library.
+
 ---
 
 ## 1. Profile photo verify (Aadhaar / ID / profile)
